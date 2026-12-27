@@ -4,7 +4,7 @@ import numpy as np
 from scipy import signal
 from ml4gw.transforms import SpectralDensity, Whiten
 
-# from .correlation import FEATURES as CORRELATION_MODES, correlation_features
+from .correlation import FEATURES as CORRELATION_MODES, correlation_features
 from .correlation import FEATURES
 from .correlation import CorrelationFeatures
 
