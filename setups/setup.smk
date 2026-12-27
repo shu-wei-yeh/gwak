@@ -324,7 +324,7 @@ rule build_project_container:
     params:
         gwak_env = GWAK_ROOT / ".gwak/env.sh",
         processors = "--fakeroot",
-        container_runtime = find_container_runtime()
+        container_runtime = lambda wildcards: find_container_runtime()
     shell:
         """
         source {params.gwak_env}
@@ -344,7 +344,7 @@ rule build_project_container_to_osdf:
         processors = "--fakeroot --force ",
         osdf_endpoint = "osdf:///igwn/cit/staging/$USER/Container/GWAK/images",
         image_dir =  IMAGE_DIR,
-        container_runtime = find_container_runtime()
+        container_runtime = lambda wildcards: find_container_runtime()
     shell:
         """
         htgettoken -a vault.ligo.org -i igwn
