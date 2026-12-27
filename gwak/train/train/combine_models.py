@@ -37,7 +37,7 @@ class CombinedModel(nn.Module):
         # Get the embedding from the embedder model.
         inputs = self.inputs_module(x)
         # Pass the embeddin to the metric model to get final classification.
-        if apply_context:
+        if self.apply_context:
             context = self.context_module(x)
             out = self.metric_model(inputs, context)        
             inputs = torch.cat([inputs, context], dim=1)
