@@ -49,11 +49,12 @@ class EmbeddingLoader(pl.LightningDataModule):
         model_version,
         val_split=0.2,
         batch_size=32,
-        num_workers=0
+        num_workers=0,
+        feature_dir: Optional[Path] = None,
     ):
         super().__init__()
 
-        # self.embedding_path = Path(embedding_path)
+        self.feature_dir = feature_dir
 
         self.ifo = ifo
         self.data_ver = data_ver
@@ -69,13 +70,12 @@ class EmbeddingLoader(pl.LightningDataModule):
         trainer_module = self.trainer.lightning_module
         feature_mode = trainer_module.feature_mode
         data_cols = get_column_indices(feature_mode)
-        feature_dir = gwak_output_dir(
+        feature_dir = self.feature_dir or gwak_output_dir(
             f"data/{self.ifo}/{self.data_ver}/{self.model_version}_corr21/noise"
-        )
+        )()
 
-        self.embedding_path = feature_dir("embeddings.npy")
-        self.features_path = feature_dir("correlations.npy")
-        self.labels_path = feature_dir("correlations.npy")
+        self.embedding_path = feature_dir / "embeddings.npy"
+        self.features_path = feature_dir / "correlations.npy"
 
         if trainer_module.feats_mode == "embedding":
 
@@ -104,19 +104,6 @@ class EmbeddingLoader(pl.LightningDataModule):
         self.inputs_std = inputs.std(0).clamp(min=1e-8)
         self.contexts_mean = contexts.mean(0)
         self.contexts_std = contexts.std(0).clamp(min=1e-8)
-
-        if self.features_path and self.features_path.exists():
-            pass
-        elif self.labels_path and self.labels_path.exists():
-            self.features_mean = torch.zeros(1)
-            self.features_std = torch.ones(1)
-            labels = torch.from_numpy(np.load(self.labels_path), dtype=torch.float32)
-            assert len(embd) == len(labels), "x and l must have the same number of samples"
-            dataset = TensorDataset(embd, labels)
-        else:
-            self.features_mean = torch.zeros(1)
-            self.features_std = torch.ones(1)
-            dataset = TensorDataset(embd)
 
         val_size = int(len(dataset) * self.val_split)
         train_size = len(dataset) - val_size

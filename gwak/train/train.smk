@@ -205,6 +205,7 @@ rule train_fm:
             --config {input.config} \
             --trainer.logger.save_dir {params.logger_dir} \
             --model.feature_mode {wildcards.coh_mode} \
+            --data.feature_dir {input.precom_data_dir} \
             --data.ifo {wildcards.ifo_mode} \
             --data.model_version {wildcards.cl_config} \
             --data.data_ver {wildcards.data_ver} '
@@ -230,8 +231,10 @@ rule production_train_fm:
             --config {input.config} \
             --trainer.logger.save_dir {params.logger_dir} \
             --model.feature_mode {wildcards.coh_mode} \
-            --data.embedding_path {input.precom_data_dir}/embeddings.npy \
-            --data.features_path {input.precom_data_dir}/correlations.npy"
+            --data.feature_dir {input.precom_data_dir} \
+            --data.ifo {wildcards.ifo_mode} \
+            --data.model_version {wildcards.cl_config} \
+            --data.data_ver {wildcards.data_ver}"
 
 rule combine_models:
     input:
