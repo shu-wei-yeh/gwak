@@ -74,6 +74,11 @@ def _band_gain(lo, hi):
     return 0.5 - 0.5 * np.cos(np.pi * g)
 
 
+def _log_energy(x):
+    # A flat detector channel has zero energy. Keep positive energies unchanged.
+    return torch.log(x.clamp_min(torch.finfo(x.dtype).tiny))
+
+
 def _standardise(x):
     x = x - x.mean(-1, keepdim=True)
     s = x.std(-1, keepdim=True)
@@ -204,13 +209,13 @@ class _Plane(nn.Module):
         return {
             "ccen_tf": torch.gather(cce, 1, i)[:, 0],
             "wcc2_tf": aCi / torch.sqrt(EH * ELi + 1e-24),
-            "ecoh_tf": torch.log(aCi),
-            "e_clu_H": torch.log(EH),
-            "e_clu_L": torch.log(EL0),
+            "ecoh_tf": _log_energy(aCi),
+            "e_clu_H": _log_energy(EH),
+            "e_clu_L": _log_energy(EL0),
             "balance": torch.abs(torch.log((EH + 1e-6) / (EL0 + 1e-6))),
-            "enet_peak": torch.log(vals[:, 0]),
-            "epeak_H": torch.log(torch.gather(e[:, 0], 1, kh.unsqueeze(-1))[:, 0]),
-            "epeak_L": torch.log(torch.gather(e[:, 1], 1, kl.unsqueeze(-1))[:, 0]),
+            "enet_peak": _log_energy(vals[:, 0]),
+            "epeak_H": _log_energy(torch.gather(e[:, 0], 1, kh.unsqueeze(-1))[:, 0]),
+            "epeak_L": _log_energy(torch.gather(e[:, 1], 1, kl.unsqueeze(-1))[:, 0]),
             "dt_peak_ms": torch.abs(th - tl),
             "dlogf_peak": torch.abs(torch.log(self.freq[self.row_of[kh]] / self.freq[self.row_of[kl]])),
         }
@@ -302,7 +307,9 @@ class CorrelationFeatures(nn.Module):
         keys = [k for k in TF_COH_FEATURES + TF_LOUD_FEATURES if k != "ccen_tf_reg"]
         out = {k: torch.gather(torch.stack([r[k] for r in res]), 0, best)[0] for k in keys}
         etot = 2 * out["ecoh_tf"] / torch.clamp(out["ccen_tf"], min=1e-6)
-        out["ccen_tf_reg"] = 2 * out["ecoh_tf"] / (etot + 20.0)
+        out["ccen_tf_reg"] = torch.where(
+            out["ccen_tf"] == 0, 0.0, 2 * out["ecoh_tf"] / (etot + 20.0)
+        )
         return out
 
     def forward(self, x):
