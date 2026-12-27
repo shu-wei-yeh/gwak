@@ -10,6 +10,7 @@ from ml4gw.waveforms import (
     WhiteNoiseBurst
 )
 
+from trainer.prior import FakeGlitchPrior
 from transforms import hrrs_value
 
 def torch_device():
@@ -142,9 +143,9 @@ class FakeGlitchWaveform:
             "MultiSineGaussian":MultiSineGaussian(sample_rate=sample_rate,duration=duration),
             "BBH":IMRPhenomPv2(),
             "Gaussian":Gaussian(sample_rate=sample_rate,duration=duration),
-            "Cusp":GenerateString(sample_rate=sample_rate),
-            "Kink":GenerateString(sample_rate=sample_rate),
-            "Kinkkink":GenerateString(sample_rate=sample_rate),
+            "Cusp":GenerateString(sample_rate=sample_rate,duration=duration),
+            "Kink":GenerateString(sample_rate=sample_rate,duration=duration),
+            "Kinkkink":GenerateString(sample_rate=sample_rate,duration=duration),
             "WhiteNoiseBurst":WhiteNoiseBurst(sample_rate=sample_rate,duration=duration),
             "CCSN":WhiteNoiseBurst(sample_rate=sample_rate,duration=duration) # dummy value, not used for CCSN. we use Andy's custom implementation
         }
