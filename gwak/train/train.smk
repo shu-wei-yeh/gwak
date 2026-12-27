@@ -293,10 +293,8 @@ rule condor_train_rules:
         cl_config = GWAK_ROOT / "gwak/train/configs/{cl_config}.yaml",
         image = IMAGE_DIR / "train.sif"
     output:
-        directory(
-            CONTAINER_OUTPUT_DIR
-            / "condor/train/{ifo_mode}/{data_ver}/{cl_config}_{coh_mode}_{fm_config}"
-        )
+        CONTAINER_OUTPUT_DIR
+        / "condor/train/{ifo_mode}/{data_ver}/{cl_config}_{coh_mode}_{fm_config}/train.done"
     params:
         gwak_env = GWAK_ROOT / ".gwak/env.sh",
         pyproject = GWAK_ROOT / "gwak/train/pyproject.toml",
@@ -309,7 +307,7 @@ rule condor_train_rules:
             --data_ver {wildcards.data_ver} \
             --data_tag {params.data_tag} \
             --cl_config {wildcards.cl_config} \
-            --feature_mode {wildcards.coh_mode} \
+            --coh_mode {wildcards.coh_mode} \
             --fm_config {wildcards.fm_config}"
 
 
