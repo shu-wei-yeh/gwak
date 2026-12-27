@@ -111,7 +111,7 @@ rule condor_infer:
         Path(
             CONTAINER_OUTPUT_DIR / "condor/deploy"
             / "{ifo_mode}/{ana_ver}/{data_ver}"
-            / "{cl_config}_{coh_mode}_{fm_config}/{run_name}/log.log"
+            / "{cl_config}_{coh_mode}_{fm_config}/{run_name}/infer.done"
         )
     params:
         gwak_env = GWAK_ROOT / ".gwak/env.sh",

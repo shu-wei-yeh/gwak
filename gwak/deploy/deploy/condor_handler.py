@@ -1,12 +1,14 @@
 from machinery.find_gpus import gpu_selector
 import os 
 
-import time
+import tempfile
+import yaml
 import shutil
 import logging
 
 from access.osdf_io import pelican_read_latest_project_image
 
+from pathlib import Path
 from typing import Optional
 from contextlib import nullcontext
 from hermes.aeriel.serve import serve
@@ -23,6 +25,7 @@ from machinery import (
 )
 from machinery.condor_tools import (
     submit_condor_job,
+    wait_for_condor_job,
     write_deploy_bash_file,
     write_export_config,
     write_infer_core_config,
@@ -109,28 +112,27 @@ def condor_infer_wrapper(
     job_dir = gwak_container_output_dir(
         suffix=f"condor/deploy/{ifo_mode}/{ana_ver}/{prefix}/{run_name}"
     )()
-    initialdir = gwak_container_output_dir()()
     job_dir.mkdir(parents=True, exist_ok=True)
     model_to_transfer = gwak_container_output_dir(
         suffix=f"Outputs/models/{ifo_mode}/{prefix}/{project}"
     )(append_path="model_JIT.pt")
 
-    dim_split = [
-        6, # Embedding dimension
-        cohmode_to_dim(coh_mode),
-        1
-    ]
-    # File handling
+    dim_split = [6, cohmode_to_dim(coh_mode), 1]
+    fm_path = gwak_dir(suffix=f"gwak/train/configs/{fm_config}.yaml")()
+    if fm_path.is_file():
+        args = yaml.safe_load(fm_path.read_text())["model"]["init_args"]
+        if "feats_mode" in args:
+            dim_split[0] = args["embedding_dim"]
+            if not args["apply_context"]:
+                # CombinedModel returns only its input and the NF score.
+                dim_split[1 if args["feats_mode"] == "embedding" else 0] = 0
+
     if result_dir is None:
-        export_result_dir = gwak_container_output_dir(
-            suffix=f"Outputs/export/{ifo_mode}/{ana_ver}/{prefix}/{run_name}"
-        )()
-        infer_result_dir = gwak_container_output_dir(
-            suffix=f"Outputs/infer/{ifo_mode}/{ana_ver}/{prefix}/{run_name}"
-        )()
-    if infer_result_dir.exists():
-        shutil.rmtree(infer_result_dir)
-    infer_result_dir.mkdir(parents=True, exist_ok=True)
+        result_dir = gwak_output_dir(suffix=f"infer/{ifo_mode}/{ana_ver}/{prefix}/{run_name}")
+    infer_result_dir = result_dir()
+    for name in ("inference_result", "cluster_result"):
+        if (infer_result_dir / name).exists():
+            raise FileExistsError(f"Refusing to overwrite {infer_result_dir / name}")
 
     # Define fname
     fname = fname(append_path=f"{ifo_mode}/{ana_data}")
@@ -160,6 +162,8 @@ def condor_infer_wrapper(
     )
     fnames = [f"{osdf_data_root}/{p.name}" for p in fnames]
 
+    if not fnames or condor_nodes < 1:
+        raise ValueError("Inference requires files and at least one Condor node")
     if condor_nodes > len(fnames):
         condor_nodes = len(fnames)
     files_per_node = int(len(fnames)/condor_nodes)
@@ -170,15 +174,15 @@ def condor_infer_wrapper(
     width = len(str(condor_nodes))
     node_job_dir, node_fnames, node_segments = [], [], []
     for i in range(condor_nodes):
-        _job_dir = job_dir / f"Node_{i:0{width}d}"
-        _job_dir.mkdir(parents=True, exist_ok=True)
+        _job_dir = Path(tempfile.mkdtemp(prefix=f"Node_{i:0{width}d}_", dir=job_dir))
         node_job_dir.append(_job_dir)
         size = files_per_node + (1 if i < extra else 0)
         node_fnames.append(fnames[idx:idx+size])
         node_segments.append(segments[idx:idx+size])
         idx += size
 
-    # HTCondor job submission
+    jobs = []
+    deploy_image = pelican_read_latest_project_image(project_name="deploy")
     for node in range(condor_nodes):
 
         _job_dir = node_job_dir[node]
@@ -189,8 +193,8 @@ def condor_infer_wrapper(
 
         # Each node exports to its own repo to avoid racing on a shared one
         export_dir = {
-            "class_path": "gwak_container_output_dir",
-            "init_args": {"suffix": "Ouputs/export"},
+            "class_path": "gwak_condor_stratch_dir",
+            "init_args": {"suffix": "export"},
         }
         triton_image_condor_loc = {
             "class_path": "gwak_condor_stratch_dir",
@@ -199,8 +203,8 @@ def condor_infer_wrapper(
         # Resolve on the condor node to where export_dir writes the model,
         # a submit host path doesn't exist there and can't be bind mounted
         node_model_repo_dir = model_repo_dir or {
-            "class_path": "gwak_container_output_dir",
-            "init_args": {"suffix": f"Ouputs/export/{ifo_mode}/{prefix}/{project}"},
+            "class_path": "gwak_condor_stratch_dir",
+            "init_args": {"suffix": f"export/{ifo_mode}/{prefix}/{project}"},
         }
 
         export_config = write_export_config(
@@ -225,8 +229,9 @@ def condor_infer_wrapper(
         # Keys must match deploy.infer_module.infer()
         infer_config = write_infer_core_config(
             run_name=run_name,
-            job_dir=infer_job_dir,
-            result_dir=infer_result_dir,
+            config_dir=infer_job_dir,
+            job_dir='.',
+            result_dir='Outputs',
             project=project,
             model_repo_dir=node_model_repo_dir,
             image=triton_image_condor_loc, # Watch out this.
@@ -263,16 +268,36 @@ def condor_infer_wrapper(
 
         condor_subs = write_container_condor_sub(
             job_dir=node_job_dir[node],
-            image=pelican_read_latest_project_image(project_name="deploy"),
+            image=deploy_image,
             transfer_model=model_to_transfer,
             export_config=export_config,
             infer_config=infer_config,
             condor_kwargs=condor_kwargs,
-            initialdir=initialdir,
+            initialdir=_job_dir,
             executable=bash_file,
         )
 
         logging.info(f"Submitting Condor job with submit file:")
         logging.info(f"    {condor_subs}")
-        submit_condor_job(condor_subs)
+        jobs.append(submit_condor_job(condor_subs))
         grpc_port += 3
+
+    for node_dir, job_id, intervals in zip(node_job_dir, jobs, node_segments):
+        wait_for_condor_job(node_dir, job_id)
+        # run_infer skips shifts at least as long as the segment.
+        expected = sum(
+            1 for start, stop in intervals for i in range(1, num_shifts + 1)
+            if Tb == 0 or i * shifts[1] < stop - start
+        )
+        for name in ("inference_result", "cluster_result"):
+            returned = list((node_dir / "Outputs" / name).glob("*.h5"))
+            if len(returned) != expected:
+                raise RuntimeError(f"Incomplete {name} from job {job_id}")
+
+    for name in ("inference_result", "cluster_result"):
+        dest = infer_result_dir / name
+        dest.mkdir(parents=True)
+        for node_dir in node_job_dir:
+            for path in (node_dir / "Outputs" / name).glob("*.h5"):
+                shutil.move(path, dest)
+    (job_dir / "infer.done").touch()
