@@ -1,5 +1,6 @@
 
 import re
+import shlex
 import io
 import os
 import time
@@ -32,19 +33,10 @@ def write_deploy_bash_file(
     bash_file = bash_root / "condor_cmd.sh"
     header = [
         "#!/bin/bash",
-        # "set -euo pipefail",
+        "set -euo pipefail",
         "",
         "SCRATCH=${_CONDOR_SCRATCH_DIR:-$PWD}",
         "GWAK_ROOT=${GWAK_ROOT:-/opt/gwak}",
-        "",
-        "which python",
-        "python --version",
-        "",
-        "which singularity",
-        "singularity --version",
-        "",
-        "which apptainer",
-        "apptainer --version",
         "",
         "# Update environment variables for GWAK directories",
         "export SCRATCH=$SCRATCH",
@@ -118,12 +110,12 @@ def write_export_config(
 def write_container_condor_sub(
     job_dir,
     image,
-    transfer_model,
-    export_config,
-    infer_config,
     condor_kwargs,
     initialdir,
     executable,
+    transfer_model=None,
+    export_config=None,
+    infer_config=None,
     transfer_output_files="Outputs",
 ):
     """ Container universe submit file. The image is pulled from
@@ -142,9 +134,11 @@ def write_container_condor_sub(
     # On the CIT shared filesystem the default (IF_NEEDED) skips transfer,
     # so the osdf:// image would never be fetched.
     condor_config["should_transfer_files"] = "YES"
-    condor_config["transfer_input_files"] = (
-        f"{transfer_model},{export_config},{infer_config}"
-    )
+    inputs = (transfer_model, export_config, infer_config)
+    if any(inputs):
+        if not all(inputs):
+            raise ValueError("Inference requires the model and both configuration files")
+        condor_config["transfer_input_files"] = ",".join(map(str, inputs))
     condor_config["when_to_transfer_output"] = "ON_EXIT"
     condor_config["transfer_output_files"] = transfer_output_files
     # condor_config["transfer_input_files"] = f"/home/{username}/.netrc"
@@ -197,6 +191,7 @@ def write_trainer_bash_file(
     osdf_data_root: str,
     wandb_mode: str = "offline",
     num_cores: int = 4,
+    omicron_osdf_root: Optional[str] = None,
 ):
     """ Bash executable for one condor_train job.
 
@@ -210,7 +205,7 @@ def write_trainer_bash_file(
     # Add the symlinks killer to the bash script
     header = [
         "#!/bin/bash",
-        # "set -euo pipefail",
+        "set -euo pipefail",
         "",
         "SCRATCH=${_CONDOR_SCRATCH_DIR:-$PWD}",
         "GWAK_ROOT=${GWAK_ROOT:-/opt/gwak}",
@@ -255,6 +250,10 @@ def write_trainer_bash_file(
         sh_file.write("# Transfer data from OSDF to local scratch\n")
         sh_file.write('pelican object get -r "$OSDF_SRC" "$DEST"\n')
         sh_file.write('du -sh "$DEST"\n')
+        if omicron_osdf_root:
+            sh_file.write(f'OMI="$GWAK_DATA_DIR/{ifo_mode}/omicron"\n')
+            sh_file.write('mkdir -p "$OMI"\n')
+            sh_file.write(f'pelican object get -r {shlex.quote(omicron_osdf_root)} "$OMI/O4_MDC_background_snr-g10"\n')
         sh_file.write("\n")
         # Run training
         sh_file.write("# Run snakemake for the condor_train job\n")
@@ -269,11 +268,12 @@ def write_trainer_bash_file(
 
 def write_infer_core_config(
     keep_fname_dir: bool = False,
+    config_dir: Optional[Path] = None,
     **infer_core_kwargs
 ):
     """ keep_fname_dir -- Write full strain paths instead of basenames. """
 
-    yaml_file = Path(infer_core_kwargs["job_dir"]) / "infer.yaml"
+    yaml_file = Path(config_dir or infer_core_kwargs["job_dir"]) / "infer.yaml"
 
     with open(yaml_file, "w") as f:
         for key, value in infer_core_kwargs.items():
@@ -301,6 +301,7 @@ def submit_condor_job(sub_file:Path):
     result = subprocess.run(
         ["condor_submit", sub_file], 
         cwd=sub_file.parent,
+        check=True,
         capture_output=True, 
         text=True
     )
@@ -313,9 +314,14 @@ def submit_condor_job(sub_file:Path):
         logging.info(f"Job {job_id} submitted successfully!")
 
         return job_id
-    else:
-        logging.info("Job submission failed or Job ID not found.")
-        return None
+    raise RuntimeError(f"No job ID returned by condor_submit: {result.stdout}")
+
+
+def wait_for_condor_job(job_dir: Path, job_id: str):
+    # condor_wait also returns success on removal, when no outputs come back.
+    subprocess.run(["condor_wait", job_dir / "job.log", job_id], check=True)
+    if not (job_dir / "Outputs").is_dir():
+        raise RuntimeError(f"Job {job_id} did not return its outputs")
 
 
 def condor_submit_with_rate_limit(

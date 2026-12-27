@@ -19,7 +19,7 @@ def bash_commnad_files(bash_file, command):
 def run_bash(bash_file):
 
     subprocess.run(
-        ["bash", f"{bash_file}"],  
+        ["bash", str(bash_file)], check=True,
     )
 
 
