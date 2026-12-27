@@ -500,23 +500,31 @@ class BackgroundFlowModel(GwakBaseModelClass):
         )
 
     def setup(self, stage=None):
-        if stage != "fit" or self.context_standardizer is None:
+        if stage != "fit" or not self.normalize:
             return
         datamodule = getattr(self.trainer, "datamodule", None)
-        features_mean = getattr(datamodule, "features_mean", None)
-        features_std = getattr(datamodule, "features_std", None)
-        embd_mean = getattr(datamodule, "embd_mean", None)
-        embd_std = getattr(datamodule, "embd_std", None)
-        if features_mean is None or features_mean.numel() != self.context_dim:
+
+        inputs_mean = getattr(datamodule, "inputs_mean", None)
+        inputs_std = getattr(datamodule, "inputs_std", None)
+        if inputs_mean is None or inputs_mean.numel() != self.input_dim:
+            self.get_logger().warning(
+                "No input statistics from the datamodule, inputs are not standardized"
+            )
+        else:
+            self.input_standardizer.mean.copy_(inputs_mean)
+            self.input_standardizer.std.copy_(inputs_std)
+
+        if self.context_standardizer is None:
+            return
+        contexts_mean = getattr(datamodule, "contexts_mean", None)
+        contexts_std = getattr(datamodule, "contexts_std", None)
+        if contexts_mean is None or contexts_mean.numel() != self.context_dim:
             self.get_logger().warning(
                 "No context statistics from the datamodule, context is not standardized"
             )
             return
-
-        self.embd_standardizer.mean.copy_(embd_mean)
-        self.embd_standardizer.std.copy_(embd_std)
-        self.context_standardizer.mean.copy_(features_mean)
-        self.context_standardizer.std.copy_(features_std)
+        self.context_standardizer.mean.copy_(contexts_mean)
+        self.context_standardizer.std.copy_(contexts_std)
 
     def freq_cos_sim(self, batch):
         sim_score = self.feature_extractor(batch)
