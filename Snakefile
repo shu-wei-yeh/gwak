@@ -30,7 +30,7 @@ coh_mode_list = [
 ]
 fm_config_list = [
     # "NF_em-feature_context",
-    "NF_features-no_context.test",
+    "NF_features-no_context",
     # "NF_features-em_context",
 ]
 noise_run_list = [
