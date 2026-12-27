@@ -149,7 +149,6 @@ def get_background(
 
         print(f"Reading strain data betweeen {seg_start} and {seg_end}.")
         print(files)
-        breakpoint()
         strains[ifo] = TimeSeries.read(
             files, 
             f"{ifo}:{channels[num]}", 
