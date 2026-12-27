@@ -233,7 +233,6 @@ if __name__=='__main__':
             labels_chunk = labels_arr[start:end] if labels_arr is not None else None
 
             embeddings = embed_model(processed).numpy(force=True)
-            embeddings = np.random.rand(*embeddings.shape)
             if args.correlations:
                 correlations = feature_extractor(
                     processed,
