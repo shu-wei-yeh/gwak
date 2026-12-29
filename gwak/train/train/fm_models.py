@@ -96,7 +96,7 @@ class ModelCheckpoint(pl.callbacks.ModelCheckpoint):
         module.model.eval()
 
         # Wrap flow in a traceable nn.Module
-        _device = "cuda:0"
+        _device = pl_module.device
         use_corr = getattr(module, "concate_context", True)
         # use_cont = getattr(module, 'apply_context', False)
         wrapper = FlowWrapper(
