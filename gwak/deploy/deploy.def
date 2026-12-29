@@ -49,10 +49,15 @@ From: ghcr.io/astral-sh/uv:0.13.9-python3.11-trixie-slim
         rpm2cpio \
         cpio
 
-    # Install Apptainer inside the image
-    curl -fsSL \
-        https://raw.githubusercontent.com/apptainer/apptainer/main/tools/install-unprivileged.sh \
-        | bash -s -- /opt/apptainer
+    # spython needs the singularity command to start Triton inside the worker.
+    installer=$(mktemp)
+    curl -fsSL --retry 3 -o "$installer" \
+        https://raw.githubusercontent.com/apptainer/apptainer/main/tools/install-unprivileged.sh
+    test -s "$installer"
+    bash "$installer" /opt/apptainer
+    rm -f "$installer"
+    /opt/apptainer/bin/apptainer --version
+    /opt/apptainer/bin/singularity --version
 
     # Install Pelican
     mkdir -p /opt/bin

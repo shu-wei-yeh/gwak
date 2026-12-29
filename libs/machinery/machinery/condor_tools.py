@@ -53,6 +53,15 @@ def write_deploy_bash_file(
         "export APPTAINER_TMPDIR=$SCRATCH/apptainer_tmp",
         "mkdir -p \"$APPTAINER_TMPDIR\"",
         "",
+        # spython rebuilds its commands using "singularity" on PATH.
+        'export PATH="/opt/apptainer/bin:$PATH"',
+        'if ! command -v singularity >/dev/null && command -v apptainer >/dev/null; then',
+        '    runtime_bin=$(mktemp -d "$SCRATCH/runtime.XXXXXX")',
+        '    ln -s "$(command -v apptainer)" "$runtime_bin/singularity"',
+        '    export PATH="$runtime_bin:$PATH"',
+        'fi',
+        'singularity --version',
+        "",
         f"mkdir -p \"$GWAK_DATA_DIR/{ifo_mode}/{data_tag}\"",
         "mkdir -p \"$CONTAINER_OUTPUT_DIR\"",
         "",
@@ -139,7 +148,8 @@ def write_container_condor_sub(
         if not all(inputs):
             raise ValueError("Inference requires the model and both configuration files")
         condor_config["transfer_input_files"] = ",".join(map(str, inputs))
-    condor_config["when_to_transfer_output"] = "ON_EXIT"
+    condor_config["when_to_transfer_output"] = "ON_SUCCESS"
+    condor_config["success_exit_code"] = 0
     condor_config["transfer_output_files"] = transfer_output_files
     # condor_config["transfer_input_files"] = f"/home/{username}/.netrc"
 
@@ -318,7 +328,7 @@ def submit_condor_job(sub_file:Path):
 
 
 def wait_for_condor_job(job_dir: Path, job_id: str):
-    # condor_wait also returns success on removal, when no outputs come back.
+    # condor_wait can also succeed on removal. Require a fresh ON_SUCCESS transfer.
     subprocess.run(["condor_wait", job_dir / "job.log", job_id], check=True)
     if not (job_dir / "Outputs").is_dir():
         raise RuntimeError(f"Job {job_id} did not return its outputs")

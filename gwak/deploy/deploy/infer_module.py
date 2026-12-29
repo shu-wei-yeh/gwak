@@ -126,9 +126,6 @@ def infer(
 
                 futures = [e.submit(run_bash, f) for f in bash_cmds]
                 for future in futures:
-                    try:
-                        future.result()
-                    except Exception as e:
-                        logging.error(f"Thread crashed: {e}")
+                    future.result()
 
             print(f"Time spent for inference: {(time.time() - start)/3600:.02f} hrs")

@@ -31,7 +31,7 @@ from machinery.condor_tools import (
     write_infer_core_config,
     write_container_condor_sub
 )
-from infer_data import get_shifts_meta_data
+from deploy.infer_data import get_shifts_meta_data
 from transforms import cohmode_to_dim
 
 def condor_infer_wrapper(
@@ -102,7 +102,9 @@ def condor_infer_wrapper(
     cli = "$GWAK_ROOT/gwak/deploy/deploy/cli.py"
     cmds = [
         f"python {cli} export --config $SCRATCH/export.yaml",
-        f"python {cli} infer --config $SCRATCH/infer.yaml"
+        # Hermes bind-mounts the Triton log directory. Resolve it on the worker.
+        'mkdir -p "$GWAK_LOG_DIR"',
+        f'python {cli} infer --config "$SCRATCH/infer.yaml" --config "job_dir: $GWAK_LOG_DIR"',
     ]
     ifo_mode = ''.join(ifo[0] for ifo in ifos)
     prefix = f"{data_ver}/{cl_config}_{coh_mode}_{fm_config}"
@@ -289,10 +291,13 @@ def condor_infer_wrapper(
             1 for start, stop in intervals for i in range(1, num_shifts + 1)
             if Tb == 0 or i * shifts[1] < stop - start
         )
-        for name in ("inference_result", "cluster_result"):
-            returned = list((node_dir / "Outputs" / name).glob("*.h5"))
-            if len(returned) != expected:
-                raise RuntimeError(f"Incomplete {name} from job {job_id}")
+        outputs = node_dir / "Outputs"
+        results = {p.name for p in (outputs / "inference_result").glob("*.h5") if p.is_file()}
+        clusters = {p.name for p in (outputs / "cluster_result").glob("*.h5") if p.is_file()}
+        if len(results) != expected:
+            raise RuntimeError(f"Incomplete inference_result from job {job_id}")
+        if results != clusters:
+            raise RuntimeError(f"Unpaired inference and cluster files from job {job_id}")
 
     for name in ("inference_result", "cluster_result"):
         dest = infer_result_dir / name
