@@ -119,15 +119,17 @@ def condor_infer_wrapper(
         suffix=f"Outputs/models/{ifo_mode}/{prefix}/{project}"
     )(append_path="model_JIT.pt")
 
-    dim_split = [6, cohmode_to_dim(coh_mode), 1]
     fm_path = gwak_dir(suffix=f"gwak/train/configs/{fm_config}.yaml")()
-    if fm_path.is_file():
-        args = yaml.safe_load(fm_path.read_text())["model"]["init_args"]
-        if "feats_mode" in args:
-            dim_split[0] = args["embedding_dim"]
-            if not args["apply_context"]:
-                # CombinedModel returns only its input and the NF score.
-                dim_split[1 if args["feats_mode"] == "embedding" else 0] = 0
+    args = yaml.safe_load(fm_path.read_text())["model"]["init_args"]
+    mode = args.get("feats_mode")
+    embedding_dim = args["embedding_dim"] if mode else 6
+    feature_dim = cohmode_to_dim(coh_mode)
+    if mode and not args["apply_context"]:
+        if mode == "embedding":
+            feature_dim = 0
+        else:
+            embedding_dim = 0
+    dim_split = [embedding_dim, feature_dim, 1]
 
     if result_dir is None:
         result_dir = gwak_output_dir(suffix=f"infer/{ifo_mode}/{ana_ver}/{prefix}/{run_name}")

@@ -33,7 +33,6 @@ def condor_train_wrapper(
     image_version: Optional[str] = None,
     wandb_mode: str = "offline",
     max_concurrent_node: int = 1,
-    omicron_osdf_root: Optional[str] = None,
 ):
     """ Submit the snakemake rules as a container universe Condor
     job and wait for the trained models to be transferred back.
@@ -42,9 +41,6 @@ def condor_train_wrapper(
         ifo_mode -- Detector combination, e.g. HL.
         data_ver -- Data version wildcard, e.g. O4b_cat1-chunked.
         data_tag -- Dataset directory of data_ver, e.g. O4_MDC_background-chunked.
-
-    Keyword Arguments:
-        omicron_osdf_root -- Optional OSDF directory containing Segs_*/glitch_info.h5.
     """
 
     username = os.environ.get("USER")
@@ -66,7 +62,6 @@ def condor_train_wrapper(
         osdf_data_root=osdf_data_root,
         wandb_mode=wandb_mode,
         num_cores=condor_kwargs.get("request_cpus", 4),
-        omicron_osdf_root=omicron_osdf_root,
     )
 
     condor_subs = write_container_condor_sub(

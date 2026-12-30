@@ -1,6 +1,5 @@
 
 import re
-import shlex
 import io
 import os
 import time
@@ -55,11 +54,6 @@ def write_deploy_bash_file(
         "",
         # spython rebuilds its commands using "singularity" on PATH.
         'export PATH="/opt/apptainer/bin:$PATH"',
-        'if ! command -v singularity >/dev/null && command -v apptainer >/dev/null; then',
-        '    runtime_bin=$(mktemp -d "$SCRATCH/runtime.XXXXXX")',
-        '    ln -s "$(command -v apptainer)" "$runtime_bin/singularity"',
-        '    export PATH="$runtime_bin:$PATH"',
-        'fi',
         'singularity --version',
         "",
         f"mkdir -p \"$GWAK_DATA_DIR/{ifo_mode}/{data_tag}\"",
@@ -201,7 +195,6 @@ def write_trainer_bash_file(
     osdf_data_root: str,
     wandb_mode: str = "offline",
     num_cores: int = 4,
-    omicron_osdf_root: Optional[str] = None,
 ):
     """ Bash executable for one condor_train job.
 
@@ -260,10 +253,6 @@ def write_trainer_bash_file(
         sh_file.write("# Transfer data from OSDF to local scratch\n")
         sh_file.write('pelican object get -r "$OSDF_SRC" "$DEST"\n')
         sh_file.write('du -sh "$DEST"\n')
-        if omicron_osdf_root:
-            sh_file.write(f'OMI="$GWAK_DATA_DIR/{ifo_mode}/omicron"\n')
-            sh_file.write('mkdir -p "$OMI"\n')
-            sh_file.write(f'pelican object get -r {shlex.quote(omicron_osdf_root)} "$OMI/O4_MDC_background_snr-g10"\n')
         sh_file.write("\n")
         # Run training
         sh_file.write("# Run snakemake for the condor_train job\n")
